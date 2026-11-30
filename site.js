@@ -64,3 +64,17 @@ if (lightbox && typeof lightbox.showModal === "function") {
   });
   lightbox.addEventListener("close", () => image.removeAttribute("src"));
 }
+
+const secretBook = document.querySelector(".secret-book");
+
+if (secretBook) {
+  // Touch screens snap near-miss taps onto links, so only allow presses that actually start on the heart book.
+  let press = null;
+  document.addEventListener("pointerdown", (event) => { press = { x: event.clientX, y: event.clientY }; }, true);
+  secretBook.addEventListener("click", (event) => {
+    const book = secretBook.getBoundingClientRect();
+    const point = press || { x: event.clientX, y: event.clientY };
+    press = null;
+    if (point.x < book.left || point.x > book.right || point.y < book.top || point.y > book.bottom) event.preventDefault();
+  });
+}
