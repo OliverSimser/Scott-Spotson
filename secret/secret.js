@@ -2,25 +2,21 @@
 
 /*
  * THE MOVIE
- * Put the video at assets/secret/movie.mp4 (or change the path below).
+ * Upload the video as secret/my_pretty.mp4 (same folder as this file). Nothing else needs to change.
  */
-const MOVIE = "../assets/secret/movie.mp4";
+const MOVIE = "my_pretty.mp4";
 
-/*
- * THE SIDE PHOTOS
- * Put photos in assets/secret/scenes/ and list when each one should appear.
- *   at:    when to switch, as "minutes:seconds" ("1:05", "0:12.5") or plain seconds (65)
- *   left:  photo for the left side (leave it out to keep the current left photo)
- *   right: photo for the right side (leave it out to keep the current right photo)
- * Use null to go back to the bookshelf on that side. Before the first scene, both sides show the bookshelf.
- */
-const SCENES = [
-  // { at: "0:05", left: "first-date-left.jpg", right: "first-date-right.jpg" },
-  // { at: "0:42", left: "beach.jpg" },
-  // { at: "1:30", left: null, right: null },
+const GHOST_EVERY_MS = 5000;
+const GHOST_LIFE_MS = 4800;
+const GHOSTS = [
+  "He knows your phone number\u2026 so you\u2019d better get his right \u{1F440}",
+  "Here\u2019s proof: yours is 604 704 1444 \u{1F60C}",
+  "Hint: near the end of his, the same number shows up three times in a row \u{1F92B}",
+  "This is a very important part of our relationship \u{1F495}",
+  "I believe in you. Unlock that beautiful brain of yours \u{1F9E0}\u2728",
+  "It shouldn\u2019t be taking this long\u2026 \u{1F608}",
 ];
 
-const SCENE_FOLDER = "../assets/secret/scenes/";
 const SALT = "shelf-of-hearts:";
 const ANSWER = "f9fd5ff48df291a8cc39b7c3ea5775bd64d536ec9382ab495e3320133bd6d736";
 const WRONG = [
@@ -67,11 +63,6 @@ function sha256Hex(text) {
   return Array.from(hash, (value) => value.toString(16).padStart(8, "0")).join("");
 }
 
-function seconds(at) {
-  if (typeof at === "number") return at;
-  return String(at).split(":").reduce((total, part) => total * 60 + Number(part), 0);
-}
-
 const gate = document.getElementById("secret-gate");
 const card = gate.querySelector(".secret-card");
 const input = document.getElementById("secret-code");
@@ -79,63 +70,60 @@ const message = document.getElementById("secret-message");
 const theatre = document.getElementById("secret-theatre");
 const movie = document.getElementById("secret-movie");
 const missing = document.getElementById("movie-missing");
+const ghostLayer = document.getElementById("secret-ghosts");
 let wrongCount = 0;
+let ghostIndex = 0;
 
-const scenes = SCENES
-  .map((scene) => ({ ...scene, time: seconds(scene.at) }))
-  .filter((scene) => Number.isFinite(scene.time))
-  .sort((first, second) => first.time - second.time);
-
-const sides = ["left", "right"].map((name) => ({
-  name,
-  layers: [...theatre.querySelectorAll(`.secret-scene-${name} .scene-photo`)],
-  current: null,
-  front: null,
-}));
-
-function photoUrl(file) {
-  return file ? new URL(SCENE_FOLDER + file, document.baseURI).href : null;
+function overlaps(a, b) {
+  return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
 }
 
-function showPhoto(side, src) {
-  if (side.current === src) return;
-  side.current = src;
-  if (!src) {
-    if (side.front) side.front.classList.remove("is-shown");
-    side.front = null;
-    return;
-  }
-  const next = side.layers.find((layer) => layer !== side.front);
-  next.src = src;
-  next.decode().catch(() => {}).then(() => {
-    if (side.current !== src) return;
-    next.classList.add("is-shown");
-    if (side.front && side.front !== next) side.front.classList.remove("is-shown");
-    side.front = next;
-  });
-}
-
-function syncScenes() {
-  const now = movie.currentTime;
-  for (const side of sides) {
-    let file = null;
-    for (const scene of scenes) {
-      if (scene.time > now) break;
-      if (side.name in scene) file = scene[side.name];
+// Pick a random spot where the ghost, including its drift, stays on screen and off the question card.
+function placeGhost(ghost) {
+  const pad = 12;
+  const drift = 40;
+  const width = ghost.offsetWidth;
+  const height = ghost.offsetHeight;
+  const box = card.getBoundingClientRect();
+  const keepOut = { left: box.left - 10, right: box.right + 10, top: box.top - 10, bottom: box.bottom + 10 };
+  const roomX = Math.max(0, innerWidth - width - 2 * (pad + drift));
+  const roomY = Math.max(0, innerHeight - height - 2 * (pad + drift));
+  let x = pad;
+  let y = pad;
+  for (let attempt = 0; attempt < 60; attempt++) {
+    const tryX = pad + drift + Math.random() * roomX;
+    const tryY = pad + drift + Math.random() * roomY;
+    const area = { left: tryX - drift, right: tryX + width + drift, top: tryY - drift, bottom: tryY + height + drift };
+    if (!overlaps(area, keepOut)) { x = tryX; y = tryY; break; }
+    if (attempt === 59) {
+      x = pad + roomX / 2;
+      y = box.top - pad > innerHeight - box.bottom ? pad : innerHeight - height - pad;
     }
-    showPhoto(side, photoUrl(file));
   }
+  const angle = Math.random() * Math.PI * 2;
+  ghost.style.setProperty("--x", `${Math.round(x)}px`);
+  ghost.style.setProperty("--y", `${Math.round(y)}px`);
+  ghost.style.setProperty("--dx", `${Math.round(Math.cos(angle) * drift)}px`);
+  ghost.style.setProperty("--dy", `${Math.round(Math.sin(angle) * drift)}px`);
 }
 
-function followMovie() {
-  syncScenes();
-  if (!movie.paused && !movie.ended) requestAnimationFrame(followMovie);
+function showGhost() {
+  if (gate.hidden || document.hidden) return;
+  const ghost = document.createElement("p");
+  ghost.className = "secret-ghost";
+  ghost.textContent = GHOSTS[ghostIndex];
+  ghostIndex = (ghostIndex + 1) % GHOSTS.length;
+  ghostLayer.append(ghost);
+  placeGhost(ghost);
+  ghost.classList.add("is-floating");
+  setTimeout(() => ghost.remove(), GHOST_LIFE_MS);
 }
+
+const ghostTimer = setInterval(showGhost, GHOST_EVERY_MS);
 
 function openTheatre() {
-  for (const scene of scenes) {
-    for (const file of [scene.left, scene.right]) if (file) new Image().src = photoUrl(file);
-  }
+  clearInterval(ghostTimer);
+  ghostLayer.replaceChildren();
   gate.hidden = true;
   theatre.hidden = false;
   movie.src = MOVIE;
@@ -160,9 +148,6 @@ function unlock() {
 
 document.getElementById("secret-submit").addEventListener("click", unlock);
 input.addEventListener("keydown", (event) => { if (event.key === "Enter") unlock(); });
-movie.addEventListener("play", () => requestAnimationFrame(followMovie));
-movie.addEventListener("seeked", syncScenes);
-movie.addEventListener("timeupdate", syncScenes);
 movie.addEventListener("error", () => {
   movie.hidden = true;
   missing.hidden = false;
